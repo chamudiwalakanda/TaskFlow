@@ -1,0 +1,103 @@
+---
+- name: Deploy TaskFlow Application
+  hosts: taskflow
+  become: true
+
+  vars_files:
+    - secrets.yml
+
+  vars:
+    docker_network: taskflow-network
+    db_volume: taskflow-data
+
+  tasks:
+
+    - name: Create TaskFlow Docker network
+      community.docker.docker_network:
+        name: "{{ docker_network }}"
+        state: present
+
+    - name: Create persistent MySQL volume
+      community.docker.docker_volume:
+        name: "{{ db_volume }}"
+        state: present
+
+    - name: Pull TaskFlow database image
+      community.docker.docker_image:
+        name: chamudiwalakanda/taskflow-db:latest
+        source: pull
+
+    - name: Pull TaskFlow backend image
+      community.docker.docker_image:
+        name: chamudiwalakanda/taskflow-backend:latest
+        source: pull
+
+    - name: Pull TaskFlow frontend image
+      community.docker.docker_image:
+        name: chamudiwalakanda/taskflow-frontend:latest
+        source: pull
+
+    - name: Start MySQL database
+      community.docker.docker_container:
+        name: taskflow-db
+        image: chamudiwalakanda/taskflow-db:latest
+        state: started
+        recreate: true
+        restart_policy: unless-stopped
+        networks:
+          - name: "{{ docker_network }}"
+            aliases:
+              - db
+        env:
+          MYSQL_ROOT_PASSWORD: "{{ mysql_root_password }}"
+          MYSQL_DATABASE: taskflow
+        volumes:
+          - "{{ db_volume }}:/var/lib/mysql"
+      no_log: true
+
+    - name: Wait for MySQL to become available
+      ansible.builtin.command:
+        cmd: >
+          docker exec taskflow-db
+          mysqladmin ping -h localhost
+          -p{{ mysql_root_password }}
+      register: mysql_status
+      retries: 30
+      delay: 5
+      until: mysql_status.rc == 0
+      changed_when: false
+      no_log: true
+
+    - name: Start TaskFlow backend
+      community.docker.docker_container:
+        name: taskflow-backend
+        image: chamudiwalakanda/taskflow-backend:latest
+        state: started
+        recreate: true
+        restart_policy: unless-stopped
+        networks:
+          - name: "{{ docker_network }}"
+            aliases:
+              - backend
+        env:
+          PORT: "5000"
+          DB_HOST: db
+          DB_PORT: "3306"
+          DB_USER: root
+          DB_PASSWORD: "{{ mysql_root_password }}"
+          DB_NAME: taskflow
+          JWT_SECRET: "{{ jwt_secret }}"
+          JWT_EXPIRES_IN: 7d
+          CORS_ORIGIN: "http://172.197.163.70"
+      no_log: true
+    - name: Start TaskFlow frontend
+      community.docker.docker_container:
+        name: taskflow-frontend
+        image: chamudiwalakanda/taskflow-frontend:latest
+        state: started
+        recreate: true
+        restart_policy: unless-stopped
+        networks:
+          - name: "{{ docker_network }}"
+        published_ports:
+          - "80:80"

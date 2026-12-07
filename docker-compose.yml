@@ -1,16 +1,19 @@
 services:
   frontend:
     build:
-      context: .
+      context: ./frontend
       dockerfile: Dockerfile
     image: taskflow-frontend:latest
     container_name: taskflow-frontend
     ports:
-      - "8080:80"
+      - "8081:80"
     depends_on:
       - backend
 
   backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     image: taskflow-backend:latest
     container_name: taskflow-backend
     ports:
@@ -24,7 +27,7 @@ services:
       DB_NAME: taskflow
       JWT_SECRET: change_this_to_a_long_random_string
       JWT_EXPIRES_IN: 7d
-      CORS_ORIGIN: http://localhost:8080
+      CORS_ORIGIN: http://localhost:8081
     depends_on:
       db:
         condition: service_healthy

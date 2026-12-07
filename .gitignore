@@ -1,4 +1,7 @@
-# Environment variables
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
 backend/.env
 
 # Node modules
@@ -7,3 +10,21 @@ frontend/node_modules/
 
 # Logs
 *.log
+
+# Ansible secrets
+ansible/secrets.yml
+*.retry
+
+# Terraform generated files
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfplan
+terraform/*.tfvars
+terraform/*.tfvars.json
+terraform/*.backup*
+
+# Jenkins agent binary
+agent.jar
+# Terraform working directory
+terraform/.terraform/
