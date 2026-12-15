@@ -1,3 +1,4 @@
+
 terraform {
   backend "azurerm" {}
 
@@ -11,6 +12,12 @@ terraform {
 
 provider "azurerm" {
   features {}
+}
+
+variable "admin_ssh_public_key" {
+  description = "SSH public key for Azure VM access"
+  type        = string
+  default     = ""
 }
 
 resource "azurerm_resource_group" "taskflow" {
@@ -94,10 +101,10 @@ resource "azurerm_network_interface" "taskflow" {
 }
 
 resource "azurerm_linux_virtual_machine" "taskflow" {
-  name                = "taskflow-linux-vm"
-  resource_group_name = azurerm_resource_group.taskflow.name
-  location            = azurerm_resource_group.taskflow.location
-  size                = "Standard_B2as_v2"
+  name                              = "taskflow-linux-vm"
+  resource_group_name               = azurerm_resource_group.taskflow.name
+  location                          = azurerm_resource_group.taskflow.location
+  size                              = "Standard_B2as_v2"
   vm_agent_platform_updates_enabled = true
 
   admin_username = "azureuser"
@@ -107,8 +114,9 @@ resource "azurerm_linux_virtual_machine" "taskflow" {
   ]
 
   admin_ssh_key {
-    username   = "azureuser"
-    public_key = file(pathexpand("~/.ssh/id_rsa.pub"))
+    username = "azureuser"
+
+    public_key = var.admin_ssh_public_key != "" ? var.admin_ssh_public_key : file(pathexpand("~/.ssh/id_rsa.pub"))
   }
 
   os_disk {
@@ -123,3 +131,4 @@ resource "azurerm_linux_virtual_machine" "taskflow" {
     version   = "latest"
   }
 }
+

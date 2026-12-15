@@ -1,0 +1,109 @@
+pipeline {
+    agent {
+        label 'rootless-docker'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        booleanParam(
+            name: 'APPLY_CHANGES',
+            defaultValue: false,
+            description: 'Apply Terraform changes after reviewing the plan'
+        )
+    }
+
+    environment {
+        ARM_SUBSCRIPTION_ID = '7bb13533-4cd2-4bdb-92a6-f6a59ced70fb'
+        TF_IN_AUTOMATION = 'true'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Terraform Plan') {
+            steps {
+                dir('terraform') {
+                    withCredentials([
+                        string(credentialsId: 'azure-client-id', variable: 'ARM_CLIENT_ID'),
+                        string(credentialsId: 'azure-client-secret', variable: 'ARM_CLIENT_SECRET'),
+                        string(credentialsId: 'azure-tenant-id', variable: 'ARM_TENANT_ID'),
+                        file(credentialsId: 'azure-ssh-public-key', variable: 'SSH_PUBLIC_KEY_FILE')
+                    ]) {
+                        sh '''
+                            set +x
+
+                            export TF_VAR_admin_ssh_public_key="$(cat "$SSH_PUBLIC_KEY_FILE")"
+
+                            terraform init \
+                                -input=false \
+                                -reconfigure \
+                                -backend-config="resource_group_name=taskflow-rg" \
+                                -backend-config="storage_account_name=taskflowstate2026" \
+                                -backend-config="container_name=tfstate" \
+                                -backend-config="key=taskflow.tfstate" \
+                                -backend-config="use_azuread_auth=true"
+
+                            terraform fmt -check
+                            terraform validate
+
+                            terraform plan \
+                                -input=false \
+                                -out=tfplan
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Approval and Apply') {
+            when {
+                expression {
+                    return params.APPLY_CHANGES
+                }
+            }
+
+            steps {
+                input message: 'Review the Terraform plan. Do you approve applying these changes?', ok: 'Approve and Apply'
+
+                dir('terraform') {
+                    withCredentials([
+                        string(credentialsId: 'azure-client-id', variable: 'ARM_CLIENT_ID'),
+                        string(credentialsId: 'azure-client-secret', variable: 'ARM_CLIENT_SECRET'),
+                        string(credentialsId: 'azure-tenant-id', variable: 'ARM_TENANT_ID')
+                    ]) {
+                        sh '''
+                            set +x
+
+                            terraform apply \
+                                -input=false \
+                                -auto-approve \
+                                tfplan
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
+        }
+
+        success {
+            echo 'Terraform pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'Terraform pipeline failed. Check the console output.'
+        }
+    }
+}
