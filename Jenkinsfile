@@ -2,46 +2,108 @@ pipeline {
     agent { label 'rootless-docker' }
 
     environment {
-        BACKEND_IMAGE = "taskflow-backend:${BUILD_NUMBER}"
-        FRONTEND_IMAGE = "taskflow-frontend:${BUILD_NUMBER}"
-        DB_IMAGE = "taskflow-db:${BUILD_NUMBER}"
+        DOCKERHUB_USER = "chamudiwalakanda"
     }
 
     stages {
         stage('Checkout') {
             steps {
                 checkout scm
+
+                script {
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short=7 HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "Building images with tag: ${env.IMAGE_TAG}"
+                }
             }
         }
 
-        stage('Build Backend Image') {
+        stage('Backend Tests') {
             steps {
                 dir('backend') {
-                    sh "docker build -t ${BACKEND_IMAGE} -t taskflow-backend:latest ."
+                    sh '''
+                        npm ci
+                        npm test
+                    '''
                 }
             }
         }
 
-        stage('Build Frontend Image') {
+        stage('Frontend Build') {
             steps {
                 dir('frontend') {
-                    sh "docker build -t ${FRONTEND_IMAGE} -t taskflow-frontend:latest ."
+                    sh '''
+                        npm ci
+                        npm run build
+                    '''
                 }
             }
         }
 
-        stage('Build Database Image') {
+        stage('Build Docker Images') {
             steps {
-                dir('database') {
-                    sh "docker build -t ${DB_IMAGE} -t taskflow-db:latest ."
+                sh '''
+                    docker build \
+                        -t ${DOCKERHUB_USER}/taskflow-backend:${IMAGE_TAG} \
+                        ./backend
+
+                    docker build \
+                        -t ${DOCKERHUB_USER}/taskflow-frontend:${IMAGE_TAG} \
+                        ./frontend
+
+                    docker build \
+                        -t ${DOCKERHUB_USER}/taskflow-db:${IMAGE_TAG} \
+                        ./database
+                '''
+            }
+        }
+
+        stage('Push Docker Images') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASS'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+
+                        echo "$DOCKER_PASS" | docker login \
+                            -u "$DOCKER_USER" \
+                            --password-stdin
+
+                        docker push ${DOCKERHUB_USER}/taskflow-backend:${IMAGE_TAG}
+                        docker push ${DOCKERHUB_USER}/taskflow-frontend:${IMAGE_TAG}
+                        docker push ${DOCKERHUB_USER}/taskflow-db:${IMAGE_TAG}
+
+                        docker logout
+                    '''
                 }
             }
         }
 
-        stage('Verify Images') {
+        stage('Trigger CD Pipeline') {
             steps {
-                sh "docker images | grep taskflow"
+                build job: 'taskflow-cd',
+                    wait: false,
+                    parameters: [
+                        string(
+                            name: 'IMAGE_TAG',
+                            value: "${IMAGE_TAG}"
+                        )
+                    ]
             }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
         }
     }
 }

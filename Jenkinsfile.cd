@@ -1,32 +1,76 @@
 pipeline {
     agent { label 'rootless-docker' }
 
-    environment {
-        DOCKERHUB_USER = "chamudiwalakanda"
+    parameters {
+        string(
+            name: 'IMAGE_TAG',
+            defaultValue: 'latest',
+            description: 'Docker image tag to deploy'
+        )
     }
 
     stages {
-        stage('Tag Images') {
+        stage('Checkout') {
             steps {
-                sh '''
-                    docker tag taskflow-backend:latest ${DOCKERHUB_USER}/taskflow-backend:latest
-                    docker tag taskflow-frontend:latest ${DOCKERHUB_USER}/taskflow-frontend:latest
-                    docker tag taskflow-db:latest ${DOCKERHUB_USER}/taskflow-db:latest
-                '''
+                checkout scm
             }
         }
 
-        stage('Push Images') {
+        stage('Validate Image Tag') {
             steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                script {
+                    if (!(params.IMAGE_TAG ==~ /^[a-zA-Z0-9_.-]+$/)) {
+                        error("Invalid Docker image tag")
+                    }
+                }
+            }
+        }
+
+        stage('Deploy with Ansible') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'azure-ssh-key',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    ),
+                    string(
+                        credentialsId: 'ansible-vault-password',
+                        variable: 'ANSIBLE_VAULT_PASSWORD'
+                    ),
+                    file(
+                        credentialsId: 'ansible-secrets-file',
+                        variable: 'ANSIBLE_SECRETS_FILE'
+                    )
+                ]) {
                     sh '''
-                        echo $DOCKER_PASS | docker login -u $DOCKER_USER --password-stdin
-                        docker push ${DOCKERHUB_USER}/taskflow-backend:latest
-                        docker push ${DOCKERHUB_USER}/taskflow-frontend:latest
-                        docker push ${DOCKERHUB_USER}/taskflow-db:latest
+                        set +x
+
+                        cp "$ANSIBLE_SECRETS_FILE" ansible/secrets.yml
+
+                        VAULT_PASS_FILE=$(mktemp)
+                        trap 'rm -f "$VAULT_PASS_FILE" ansible/secrets.yml' EXIT
+
+                        printf '%s' "$ANSIBLE_VAULT_PASSWORD" > "$VAULT_PASS_FILE"
+                        chmod 600 "$VAULT_PASS_FILE"
+
+                        export ANSIBLE_VAULT_PASSWORD_FILE="$VAULT_PASS_FILE"
+                        export ANSIBLE_HOST_KEY_CHECKING=False
+
+                        ansible-playbook \
+                            -i ansible/inventory.ini \
+                            ansible/deploy_taskflow.yml \
+                            --private-key "$SSH_KEY" \
+                            --extra-vars "image_tag=${IMAGE_TAG}"
                     '''
                 }
             }
+        }
+    }
+
+    post {
+        always {
+            cleanWs()
         }
     }
 }

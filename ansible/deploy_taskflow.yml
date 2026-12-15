@@ -24,23 +24,23 @@
 
     - name: Pull TaskFlow database image
       community.docker.docker_image:
-        name: chamudiwalakanda/taskflow-db:latest
+        name: chamudiwalakanda/taskflow-db:{{ image_tag }}
         source: pull
 
     - name: Pull TaskFlow backend image
       community.docker.docker_image:
-        name: chamudiwalakanda/taskflow-backend:latest
+        name: chamudiwalakanda/taskflow-backend:{{ image_tag }}
         source: pull
 
     - name: Pull TaskFlow frontend image
       community.docker.docker_image:
-        name: chamudiwalakanda/taskflow-frontend:latest
+        name: chamudiwalakanda/taskflow-frontend:{{ image_tag }}
         source: pull
 
     - name: Start MySQL database
       community.docker.docker_container:
         name: taskflow-db
-        image: chamudiwalakanda/taskflow-db:latest
+        image: chamudiwalakanda/taskflow-db:{{ image_tag }}
         state: started
         recreate: true
         restart_policy: unless-stopped
@@ -71,7 +71,7 @@
     - name: Start TaskFlow backend
       community.docker.docker_container:
         name: taskflow-backend
-        image: chamudiwalakanda/taskflow-backend:latest
+        image: chamudiwalakanda/taskflow-backend:{{ image_tag }}
         state: started
         recreate: true
         restart_policy: unless-stopped
@@ -93,7 +93,7 @@
     - name: Start TaskFlow frontend
       community.docker.docker_container:
         name: taskflow-frontend
-        image: chamudiwalakanda/taskflow-frontend:latest
+        image: chamudiwalakanda/taskflow-frontend:{{ image_tag }}
         state: started
         recreate: true
         restart_policy: unless-stopped

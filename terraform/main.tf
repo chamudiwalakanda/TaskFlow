@@ -1,4 +1,6 @@
 terraform {
+  backend "azurerm" {}
+
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
@@ -96,6 +98,7 @@ resource "azurerm_linux_virtual_machine" "taskflow" {
   resource_group_name = azurerm_resource_group.taskflow.name
   location            = azurerm_resource_group.taskflow.location
   size                = "Standard_B2as_v2"
+  vm_agent_platform_updates_enabled = true
 
   admin_username = "azureuser"
 
